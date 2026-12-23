@@ -23,12 +23,6 @@
   },
   // ACCESS_AUD: audience tag of the Cloudflare Access application that
   // protects /authorize.
-  "secrets": {
-    "required": ["GARMIN_API_KEY", "ACCESS_AUD"]
-  },
-  // `wrangler dev` simulates Access with this identity; set ACCESS_AUD to the
-  // same aud in .env.
-  "access": {
-    "dev": { "aud": "local-dev", "identity": { "email": "owner@example.com" } }
-  }
-}
+ "secrets": {
+   "required": ["GARMIN_API_KEY", "OWNER_PASSWORD"]
+ }
