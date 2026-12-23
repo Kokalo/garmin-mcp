@@ -40,7 +40,7 @@ async function verifyOwner(
 
     let difference = 0;
     for (let i = 0; i < expected.length; i++) {
-      difference |= expected[i] ^ actual[i];
+      difference |= (expected[i] ?? 0) ^ (actual[i] ?? 0);
     }
 
     return username === "owner" && difference === 0;
