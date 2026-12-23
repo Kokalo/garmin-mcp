@@ -52,18 +52,18 @@ async function verifyOwner(
 export async function handleAuthorize(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
   // Only requests that passed this Access application reach the consent page.
   // Without ACCESS_AUD nothing matches, so a misconfigured deploy stays closed.
-const authorized = await verifyOwner(request, env.OWNER_PASSWORD);
+  const authorized = await verifyOwner(request, env.OWNER_PASSWORD);
 
-if (!authorized) {
-  return new Response("Owner authentication required", {
-    status: 401,
-    headers: {
-      "WWW-Authenticate": 'Basic realm="Garmin MCP Owner"',
-      "Cache-Control": "no-store",
-    },
-  });
-}
+  if (!authorized) {
+    return new Response("Owner authentication required", {
+      status: 401,
+      headers: {
+        "WWW-Authenticate": 'Basic realm="Garmin MCP Owner"',
+        "Cache-Control": "no-store",
+      },
+    });
   }
+
   try {
     return request.method === "POST" ? await submit(request, env) : await show(request, env);
   } catch (error) {
