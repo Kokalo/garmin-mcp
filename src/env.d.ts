@@ -2,10 +2,13 @@
 interface Env {
   /** Injected by OAuthProvider into the default handler. */
   OAUTH_PROVIDER: import("@cloudflare/workers-oauth-provider").OAuthHelpers;
+  /** Secret: owner password for the /authorize page (32+ characters). */
+  OWNER_PASSWORD: string;
 }
 
 declare namespace Cloudflare {
   interface Env {
     OAUTH_PROVIDER: import("@cloudflare/workers-oauth-provider").OAuthHelpers;
+    OWNER_PASSWORD: string;
   }
 }
