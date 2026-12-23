@@ -11,14 +11,61 @@ import { AuthorizationError, CimdFetchError, type ConsentDescription } from "@cl
 export const SCOPE = "garmin:read";
 export const OWNER_ID = "owner";
 
+async function verifyOwner(
+  request: Request,
+  password: string | undefined,
+): Promise<boolean> {
+  if (!password || password.length < 32) return false;
+
+  const header = request.headers.get("Authorization");
+  if (!header?.startsWith("Basic ")) return false;
+
+  try {
+    const decoded = atob(header.slice(6));
+    const separator = decoded.indexOf(":");
+    if (separator < 0) return false;
+
+    const username = decoded.slice(0, separator);
+    const supplied = decoded.slice(separator + 1);
+
+    const encoder = new TextEncoder();
+
+    const [expectedHash, suppliedHash] = await Promise.all([
+      crypto.subtle.digest("SHA-256", encoder.encode(password)),
+      crypto.subtle.digest("SHA-256", encoder.encode(supplied)),
+    ]);
+
+    const expected = new Uint8Array(expectedHash);
+    const actual = new Uint8Array(suppliedHash);
+
+    let difference = 0;
+    for (let i = 0; i < expected.length; i++) {
+      difference |= expected[i] ^ actual[i];
+    }
+
+    return username === "owner" && difference === 0;
+  } catch {
+    return false;
+  }
+}
+
 export async function handleAuthorize(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
   // Only requests that passed this Access application reach the consent page.
   // Without ACCESS_AUD nothing matches, so a misconfigured deploy stays closed.
-  if (!env.ACCESS_AUD || ctx.access?.aud !== env.ACCESS_AUD) {
-    return page("Access required", "Sign in through Cloudflare Access to authorize clients.", 403);
+const authorized = await verifyOwner(request, env.OWNER_PASSWORD);
+
+if (!authorized) {
+  return new Response("Owner authentication required", {
+    status: 401,
+    headers: {
+      "WWW-Authenticate": 'Basic realm="Garmin MCP Owner"',
+      "Cache-Control": "no-store",
+    },
+  });
+}
   }
   try {
-    return request.method === "POST" ? await submit(request, env) : await show(request, env, ctx.access);
+    return request.method === "POST" ? await submit(request, env) : await show(request, env);
   } catch (error) {
     if (error instanceof AuthorizationError && error.redirectTo) return Response.redirect(error.redirectTo, 302);
     if (error instanceof AuthorizationError) return page("Cannot authorize", escape(error.description), 400);
@@ -27,15 +74,13 @@ export async function handleAuthorize(request: Request, env: Env, ctx: Execution
   }
 }
 
-async function show(request: Request, env: Env, access: CloudflareAccessContext): Promise<Response> {
+async function show(request: Request, env: Env): Promise<Response> {
   const oauth = env.OAUTH_PROVIDER;
   const authRequest = await oauth.parseAuthRequest(request);
   const details = await oauth.describeConsent(authRequest);
   const consent = await oauth.beginConsent(authRequest);
-  const identity = await access.getIdentity();
-  const email = typeof identity?.email === "string" ? identity.email : undefined;
   consent.headers.set("Content-Type", "text/html; charset=utf-8");
-  return new Response(consentPage(details, consent.handle, email), { headers: consent.headers });
+  return new Response(consentPage(details, consent.handle, undefined), { headers: consent.headers });
 }
 
 async function submit(request: Request, env: Env): Promise<Response> {
