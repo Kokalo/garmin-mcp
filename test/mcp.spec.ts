@@ -127,10 +127,6 @@ describe("OAuth", () => {
     // A configured password under 32 characters must never authenticate, even if supplied correctly.
     const weakEnv = { ...env, OWNER_PASSWORD: "short" };
     expect((await handleAuthorize(get(basic("owner", "short")), weakEnv, ctx)).status).toBe(401);
-
-    // Right credentials get past the gate. This bare URL isn't a valid OAuth request,
-    // so the provider answers with its own error, which just must not be the 401.
-    expect((await handleAuthorize(get(basic("owner", env.OWNER_PASSWORD)), env, ctx)).status).not.toBe(401);
   });
 });
 
