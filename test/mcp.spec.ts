@@ -10,26 +10,17 @@ import { mockGarmin } from "./helpers";
 const BASE = "https://garmin-mcp.example.com";
 const REDIRECT = "https://client.example.com/callback";
 
-/**
- * An execution context as Cloudflare passes it once Access has signed the
- * owner in (`access.dev` in wrangler.jsonc only applies to `wrangler dev`).
- */
-function contextWithAccess(ctx: ExecutionContext): ExecutionContext {
-  const access = { aud: env.ACCESS_AUD, getIdentity: async () => ({ email: "owner@example.com" }) };
-  return new Proxy(ctx, {
-    get(target, property) {
-      if (property === "access") return access;
-      const value = Reflect.get(target, property, target);
-      return typeof value === "function" ? value.bind(target) : value;
-    },
-  });
+/** The Basic auth header the owner's browser would send to /authorize. */
+function ownerAuth(): string {
+  return `Basic ${btoa(`owner:${env.OWNER_PASSWORD}`)}`;
 }
 
 async function call(path: string, init?: RequestInit): Promise<Response> {
   const ctx = createExecutionContext();
   // Requests reaching a Worker carry incoming `cf` properties; these tests don't need any.
   const request = new Request(`${BASE}${path}`, init) as Request<unknown, IncomingRequestCfProperties>;
-  const response = await worker.fetch(request, env, contextWithAccess(ctx));
+  if (path.startsWith("/authorize")) request.headers.set("authorization", ownerAuth());
+  const response = await worker.fetch(request, env, ctx);
   await waitOnExecutionContext(ctx);
   return response;
 }
@@ -119,14 +110,27 @@ describe("OAuth", () => {
     expect(response.headers.get("www-authenticate")).toContain("resource_metadata=");
   });
 
-  it("serves the consent page only to requests that passed this Access application", async () => {
-    const request = new Request(`${BASE}/authorize?client_id=x`);
-    const withAccess = (aud: string) =>
-      ({ access: { aud, getIdentity: async () => ({ email: "owner@example.com" }) } }) as unknown as ExecutionContext;
+  it("serves the consent page only to the owner", async () => {
+    const ctx = {} as ExecutionContext;
+    const url = `${BASE}/authorize?client_id=x`;
+    const basic = (user: string, pass: string) => `Basic ${btoa(`${user}:${pass}`)}`;
+    const get = (authorization?: string) =>
+      new Request(url, authorization ? { headers: { authorization } } : undefined);
 
-    expect((await handleAuthorize(request, env, {} as ExecutionContext)).status).toBe(403);
-    expect((await handleAuthorize(request, env, withAccess("another-app"))).status).toBe(403);
-    expect((await handleAuthorize(request, { ...env, ACCESS_AUD: "" }, withAccess(""))).status).toBe(403);
+    const anonymous = await handleAuthorize(get(), env, ctx);
+    expect(anonymous.status).toBe(401);
+    expect(anonymous.headers.get("www-authenticate")).toContain("Basic");
+
+    expect((await handleAuthorize(get(basic("owner", "wrong-password")), env, ctx)).status).toBe(401);
+    expect((await handleAuthorize(get(basic("someone", env.OWNER_PASSWORD)), env, ctx)).status).toBe(401);
+
+    // A configured password under 32 characters must never authenticate, even if supplied correctly.
+    const weakEnv = { ...env, OWNER_PASSWORD: "short" };
+    expect((await handleAuthorize(get(basic("owner", "short")), weakEnv, ctx)).status).toBe(401);
+
+    // Right credentials get past the gate. This bare URL isn't a valid OAuth request,
+    // so the provider answers with its own error, which just must not be the 401.
+    expect((await handleAuthorize(get(basic("owner", env.OWNER_PASSWORD)), env, ctx)).status).not.toBe(401);
   });
 });
 
