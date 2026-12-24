@@ -21,8 +21,8 @@
     // IANA time zone used to resolve "today" when a date is omitted
     "TIMEZONE": "Europe/Madrid"
   },
-  // ACCESS_AUD: audience tag of the Cloudflare Access application that
-  // protects /authorize.
- "secrets": {
-   "required": ["GARMIN_API_KEY", "OWNER_PASSWORD"]
- }
+  // Secrets that must be set before deploy. OWNER_PASSWORD protects /authorize.
+  "secrets": {
+    "required": ["GARMIN_API_KEY", "OWNER_PASSWORD"]
+  }
+}
